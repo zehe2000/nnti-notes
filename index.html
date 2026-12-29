@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>NNTI Live Notes</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Sidebar Overlay for mobile/tablet -->
+  <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-header">
+      <div class="brand">
+        <img src="icon.svg" alt="NNTI" class="brand-icon" />
+        <div>
+          <h1>NNTI Notes</h1>
+          <span id="connectionModeBadge" class="mode-badge">Lokal / Offline</span>
+        </div>
+      </div>
+      <button id="closeSidebarBtn" class="icon-btn" title="Seitenleiste schließen">✕</button>
+    </div>
+
+    <div class="sidebar-actions">
+      <button id="newNotebookBtn" class="primary-btn">+ Neues Notizbuch</button>
+      <label class="secondary-btn file-label">
+        + PDF importieren
+        <input id="importPdfInput" type="file" accept="application/pdf" hidden />
+      </label>
+    </div>
+
+    <div class="doc-lists">
+      <section class="doc-section">
+        <h2>Eigene Notizbücher</h2>
+        <ul id="notebooksList" class="doc-list"></ul>
+      </section>
+
+      <section class="doc-section">
+        <h2>Assignments</h2>
+        <ul id="assignmentsList" class="doc-list"></ul>
+      </section>
+
+      <section class="doc-section">
+        <h2>Lecture Slides</h2>
+        <ul id="slidesList" class="doc-list"></ul>
+      </section>
+    </div>
+
+    <div class="sidebar-footer">
+      <button id="cloudSettingsBtn" class="ghost-btn">☁️ Cloud-Sync &amp; Login</button>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="workspace">
+    <!-- Top Compact Toolbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="openSidebarBtn" class="icon-btn" title="Dokumente">☰</button>
+        <div class="doc-meta">
+          <span id="activeDocTitle" class="doc-title">Wähle ein Dokument</span>
+          <span id="pageIndicator" class="page-indicator">–</span>
+        </div>
+      </div>
+
+      <!-- Drawing Tools -->
+      <div class="toolbar-tools" id="drawingToolbar">
+        <button class="tool-btn active" data-tool="pen" title="Stift (S Pen)">
+          ✏️ <span class="tool-label">Stift</span>
+        </button>
+        <button class="tool-btn" data-tool="highlighter" title="Textmarker">
+          🖍️ <span class="tool-label">Marker</span>
+        </button>
+        <button class="tool-btn" data-tool="eraser" title="Strich-Radierer (oder S-Pen Taste gedrückt halten)">
+          ⌫ <span class="tool-label">Radierer</span>
+        </button>
+        <button class="tool-btn" data-tool="pan" title="Nur Lesen &amp; Scrollen">
+          ✋ <span class="tool-label">Lesen</span>
+        </button>
+
+        <div class="divider"></div>
+
+        <!-- Colors -->
+        <div class="color-group" id="colorGroup">
+          <button class="color-swatch active" data-color="#0f172a" style="background:#0f172a" title="Schwarz/Dunkelblau"></button>
+          <button class="color-swatch" data-color="#2563eb" style="background:#2563eb" title="Blau"></button>
+          <button class="color-swatch" data-color="#dc2626" style="background:#dc2626" title="Rot"></button>
+          <button class="color-swatch" data-color="#16a34a" style="background:#16a34a" title="Grün"></button>
+          <button class="color-swatch" data-color="#7c3aed" style="background:#7c3aed" title="Lila"></button>
+        </div>
+
+        <!-- Sizes -->
+        <div class="size-group" id="sizeGroup">
+          <button class="size-btn" data-size="1.6" title="Fein">
+            <span class="dot" style="width:4px;height:4px"></span>
+          </button>
+          <button class="size-btn active" data-size="2.6" title="Mittel">
+            <span class="dot" style="width:7px;height:7px"></span>
+          </button>
+          <button class="size-btn" data-size="4.4" title="Dick">
+            <span class="dot" style="width:11px;height:11px"></span>
+          </button>
+        </div>
+
+        <div class="divider"></div>
+
+        <button id="undoBtn" class="icon-btn" title="Rückgängig" disabled>↶</button>
+        <button id="redoBtn" class="icon-btn" title="Wiederholen" disabled>↷</button>
+
+        <div class="divider"></div>
+
+        <!-- S-Pen vs Finger toggle -->
+        <button id="penOnlyToggle" class="pill-toggle active" title="Aktiv: Nur S-Pen (und Maus) zeichnet, Finger scrollt &amp; zoomt">
+          🖊️ Nur S-Pen
+        </button>
+
+        <!-- Insert Page dropdown -->
+        <div class="insert-menu-wrap">
+          <button id="insertPageMenuBtn" class="secondary-btn compact">+ Seite</button>
+          <div id="insertPageDropdown" class="dropdown-menu hidden">
+            <button data-paper="grid">⊞ Karoseite nach aktueller Seite</button>
+            <button data-paper="dots">∷ Punktseite nach aktueller Seite</button>
+            <button data-paper="lined">≡ Linierte Seite nach aktueller Seite</button>
+            <button data-paper="blank">☐ Blankoseite nach aktueller Seite</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="syncStatus" class="sync-status synced" title="Automatische Live-Speicherung aktiv">
+          <span class="status-dot"></span>
+          <span id="syncStatusText">Bereit</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Scrollable Pages Area -->
+    <main id="viewport" class="viewport">
+      <div id="emptyState" class="empty-state">
+        <div class="empty-card">
+          <h2>Bereit zum Lernen</h2>
+          <p>Wähle links ein <strong>NNTI Assignment</strong>, Vorlesungsfolien oder erstelle ein neues Notizbuch.</p>
+          <ul class="tips-list">
+            <li><strong>0 Klicks beim Lernen:</strong> Jeder Strich mit dem S Pen wird nach ~1 Sekunde automatisch gespeichert.</li>
+            <li><strong>Palm Rejection:</strong> Finger scrollen &amp; zoomen, nur der S Pen schreibt (umschaltbar oben über <em>„Nur S-Pen“</em>).</li>
+            <li><strong>S-Pen Knopf:</strong> Halte die Taste am S Pen gedrückt, um Striche sofort wegzuradieren.</li>
+            <li><strong>Rechenseiten:</strong> Füge unter jeder PDF-Seite beliebig viele Karo- oder Blankoseiten ein.</li>
+          </ul>
+          <div class="empty-actions">
+            <button id="emptyOpenSidebarBtn" class="primary-btn">Dokument auswählen</button>
+            <button id="emptyNewNoteBtn" class="secondary-btn">+ Freies Notizbuch starten</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pagesContainer" class="pages-container"></div>
+    </main>
+  </div>
+
+  <!-- New Notebook Modal -->
+  <div id="newNotebookModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>Neues Notizbuch erstellen</h3>
+      <label class="field-label">Titel
+        <input id="notebookTitleInput" type="text" placeholder="z. B. Kapitel 5 Backprop Notizen" />
+      </label>
+      <label class="field-label">Papierart
+        <select id="notebookPaperSelect">
+          <option value="grid" selected>Kariert (5 mm)</option>
+          <option value="dots">Gepunktet</option>
+          <option value="lined">Liniert</option>
+          <option value="blank">Blanko</option>
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button id="cancelNotebookBtn" class="ghost-btn">Abbrechen</button>
+        <button id="createNotebookConfirmBtn" class="primary-btn">Erstellen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud Sync Settings Modal (GitHub Private Repo) -->
+  <div id="cloudModal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <h3>🔒 GitHub Cloud-Sync (Handy, Tablet &amp; Antigravity)</h3>
+      <p class="modal-desc">
+        Alle deine NNTI-Übungsblätter und Notizen liegen privat geschützt in deinem Repository
+        <strong><code>zehe2000/nnti-notes-private</code></strong>. Trage hier einmalig auf Tablet &amp; Handy deinen
+        GitHub Fine-Grained Token ein (bleibt nur lokal auf diesem Gerät gespeichert).
+      </p>
+
+      <div class="auth-box">
+        <div id="ghAuthStatus" class="auth-status">Noch kein Token hinterlegt</div>
+        <label class="field-label">Privates Daten-Repository
+          <input id="ghRepoInput" type="text" value="zehe2000/nnti-notes-private" />
+        </label>
+        <label class="field-label">GitHub Personal Access Token (Contents: Read &amp; Write)
+          <input id="ghTokenInput" type="password" placeholder="github_pat_..." autocomplete="off" />
+        </label>
+        <div class="auth-buttons">
+          <a
+            href="https://github.com/settings/personal-access-tokens/new"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="secondary-btn"
+            style="text-decoration:none;font-size:0.82rem;"
+          >🔑 Token auf GitHub erstellen ↗</a>
+          <button id="ghDisconnectBtn" class="ghost-btn hidden">Token entfernen</button>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="closeCloudModalBtn" class="ghost-btn">Schließen</button>
+        <button id="saveCloudConfigBtn" class="primary-btn">Verbinden &amp; Synchronisieren</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PDF.js (ES Module via CDN, cached offline by Service Worker) -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>
