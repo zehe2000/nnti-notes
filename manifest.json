@@ -1,7 +1,7 @@
 {
-  "name": "NNTI Live Notes",
-  "short_name": "NNTI Notes",
-  "description": "S-Pen Notizen & Übungsblätter für Neural Networks mit Live-Sync zu Antigravity",
+  "name": "Master Informatik Notes",
+  "short_name": "Master Notes",
+  "description": "S-Pen Notizen, Übungsblätter & Vorlesungsfolien für den Master Informatik",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",

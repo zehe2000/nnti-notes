@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>NNTI Live Notes</title>
+  <title>Master Informatik Notes</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="styles.css" />
@@ -18,58 +18,73 @@
   <aside id="sidebar" class="sidebar">
     <div class="sidebar-header">
       <div class="brand">
-        <img src="icon.svg" alt="NNTI" class="brand-icon" />
+        <img src="icon.svg" alt="Master Notes" class="brand-icon" />
         <div>
-          <h1>NNTI Notes</h1>
+          <h1>Master Informatik</h1>
           <span id="connectionModeBadge" class="mode-badge">Lokal / Offline</span>
         </div>
       </div>
       <button id="closeSidebarBtn" class="icon-btn" title="Seitenleiste schließen">✕</button>
     </div>
 
+    <!-- Course / Drive Folder Selector -->
+    <div class="course-bar">
+      <div class="course-bar-header">
+        <span class="course-bar-label">📁 Fach / Ordner</span>
+        <button id="addCourseBtn" class="mini-pill-btn" title="Neues Fach anlegen">+ Fach</button>
+      </div>
+      <div id="courseTabs" class="course-tabs"></div>
+      <input
+        id="docSearchInput"
+        type="search"
+        class="doc-search"
+        placeholder="🔍 Dokument suchen…"
+      />
+    </div>
+
     <div class="sidebar-actions">
       <button id="newNotebookBtn" class="primary-btn">+ Neues Notizbuch</button>
       <label class="secondary-btn file-label">
-        + PDF importieren
+        + PDF in dieses Fach laden
         <input id="importPdfInput" type="file" accept="application/pdf" hidden />
       </label>
     </div>
 
     <div class="doc-lists">
       <section class="doc-section">
-        <h2>Eigene Notizbücher</h2>
+        <h2>Eigene Notizen</h2>
         <ul id="notebooksList" class="doc-list"></ul>
       </section>
 
       <section class="doc-section">
-        <h2>Assignments</h2>
+        <h2>Übungen &amp; Aufgaben</h2>
         <ul id="assignmentsList" class="doc-list"></ul>
       </section>
 
       <section class="doc-section">
-        <h2>Lecture Slides</h2>
+        <h2>Vorlesungen &amp; Material</h2>
         <ul id="slidesList" class="doc-list"></ul>
       </section>
     </div>
 
     <div class="sidebar-footer">
-      <button id="cloudSettingsBtn" class="ghost-btn">☁️ Cloud-Sync &amp; Login</button>
+      <button id="cloudSettingsBtn" class="ghost-btn">☁️ Cloud-Sync &amp; Drive</button>
     </div>
   </aside>
 
   <!-- Main Workspace -->
   <div class="workspace">
-    <!-- Top Compact Toolbar -->
+    <!-- Top Primary Toolbar -->
     <header class="topbar">
       <div class="topbar-left">
-        <button id="openSidebarBtn" class="icon-btn" title="Dokumente">☰</button>
+        <button id="openSidebarBtn" class="icon-btn" title="Fächer &amp; Dokumente">☰</button>
         <div class="doc-meta">
           <span id="activeDocTitle" class="doc-title">Wähle ein Dokument</span>
-          <span id="pageIndicator" class="page-indicator">–</span>
+          <span id="pageIndicator" class="page-indicator">Master Informatik</span>
         </div>
       </div>
 
-      <!-- Drawing Tools -->
+      <!-- Main Tools -->
       <div class="toolbar-tools" id="drawingToolbar">
         <button class="tool-btn active" data-tool="pen" title="Stift (S Pen)">
           ✏️ <span class="tool-label">Stift</span>
@@ -77,8 +92,11 @@
         <button class="tool-btn" data-tool="highlighter" title="Textmarker">
           🖍️ <span class="tool-label">Marker</span>
         </button>
-        <button class="tool-btn" data-tool="eraser" title="Strich-Radierer (oder S-Pen Taste gedrückt halten)">
-          ⌫ <span class="tool-label">Radierer</span>
+        <button class="tool-btn" data-tool="eraser" title="Radiergummi (Strich- oder Bereichsradierer)">
+          🧽 <span class="tool-label">Radierer</span>
+        </button>
+        <button class="tool-btn" data-tool="lasso" title="Lasso-Auswahl (Markieren, Verschieben, Löschen)">
+          ⬚ <span class="tool-label">Lasso</span>
         </button>
         <button class="tool-btn" data-tool="pan" title="Nur Lesen &amp; Scrollen">
           ✋ <span class="tool-label">Lesen</span>
@@ -86,33 +104,8 @@
 
         <div class="divider"></div>
 
-        <!-- Colors -->
-        <div class="color-group" id="colorGroup">
-          <button class="color-swatch active" data-color="#0f172a" style="background:#0f172a" title="Schwarz/Dunkelblau"></button>
-          <button class="color-swatch" data-color="#2563eb" style="background:#2563eb" title="Blau"></button>
-          <button class="color-swatch" data-color="#dc2626" style="background:#dc2626" title="Rot"></button>
-          <button class="color-swatch" data-color="#16a34a" style="background:#16a34a" title="Grün"></button>
-          <button class="color-swatch" data-color="#facc15" style="background:#facc15" title="Gelb (ideal für Marker)"></button>
-          <button class="color-swatch" data-color="#7c3aed" style="background:#7c3aed" title="Lila"></button>
-        </div>
-
-        <!-- Sizes -->
-        <div class="size-group" id="sizeGroup">
-          <button class="size-btn" data-size="1.6" title="Fein">
-            <span class="dot" style="width:4px;height:4px"></span>
-          </button>
-          <button class="size-btn active" data-size="2.6" title="Mittel">
-            <span class="dot" style="width:7px;height:7px"></span>
-          </button>
-          <button class="size-btn" data-size="4.4" title="Dick">
-            <span class="dot" style="width:11px;height:11px"></span>
-          </button>
-        </div>
-
-        <div class="divider"></div>
-
-        <button id="undoBtn" class="icon-btn" title="Rückgängig" disabled>↶</button>
-        <button id="redoBtn" class="icon-btn" title="Wiederholen" disabled>↷</button>
+        <button id="undoBtn" class="icon-btn" title="Rückgängig (Strg+Z)" disabled>↶</button>
+        <button id="redoBtn" class="icon-btn" title="Wiederholen (Strg+Shift+Z)" disabled>↷</button>
 
         <div class="divider"></div>
 
@@ -141,21 +134,84 @@
       </div>
     </header>
 
+    <!-- Samsung-Notes-Style Context Sub-Toolbar (Numeric Thickness Scale, Eraser Mode, Colors, Lasso Info) -->
+    <div id="subToolbar" class="sub-toolbar">
+      <!-- Colors (shown for Pen, Highlighter, or active Lasso selection) -->
+      <div id="subColorsWrap" class="sub-group">
+        <div class="color-group" id="colorGroup">
+          <button class="color-swatch active" data-color="#0f172a" style="background:#0f172a" title="Schwarz/Dunkelblau"></button>
+          <button class="color-swatch" data-color="#2563eb" style="background:#2563eb" title="Blau"></button>
+          <button class="color-swatch" data-color="#dc2626" style="background:#dc2626" title="Rot"></button>
+          <button class="color-swatch" data-color="#16a34a" style="background:#16a34a" title="Grün"></button>
+          <button class="color-swatch" data-color="#facc15" style="background:#facc15" title="Gelb"></button>
+          <button class="color-swatch" data-color="#f97316" style="background:#f97316" title="Orange"></button>
+          <button class="color-swatch" data-color="#7c3aed" style="background:#7c3aed" title="Lila"></button>
+          <label class="custom-color-label" title="Beliebige Farbe wählen">
+            <input id="customColorInput" type="color" value="#0f172a" />
+            <span>+</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Eraser Mode Toggle (shown when Eraser is active) -->
+      <div id="subEraserModeWrap" class="sub-group hidden">
+        <div class="segmented-control">
+          <button id="eraserModeStrokeBtn" class="seg-btn active" data-emode="stroke">
+            Strichradierer
+          </button>
+          <button id="eraserModeAreaBtn" class="seg-btn" data-emode="area">
+            Bereichsradierer
+          </button>
+        </div>
+      </div>
+
+      <!-- Numeric Thickness Scale Slider (Samsung Notes style, shown for Pen, Highlighter & Eraser) -->
+      <div id="subSizeWrap" class="sub-group slider-group">
+        <span id="sizeSliderLabel" class="sub-label">Stärke</span>
+        <button id="sizeDecBtn" class="step-btn" title="Kleiner">−</button>
+        <input id="sizeRangeInput" type="range" min="1" max="50" step="1" value="5" class="thickness-slider" />
+        <button id="sizeIncBtn" class="step-btn" title="Größer">+</button>
+        <input id="sizeNumberInput" type="number" min="1" max="100" value="5" class="thickness-number" />
+        <span class="size-preview-box" title="Größenvorschau">
+          <span id="sizePreviewDot" class="size-preview-dot"></span>
+        </span>
+      </div>
+
+      <!-- Extra Eraser Clear Page button -->
+      <div id="subEraserExtraWrap" class="sub-group hidden">
+        <button id="clearPageStrokesBtn" class="mini-danger-btn" title="Alle Notizen auf dieser Seite löschen">
+          Seite leeren
+        </button>
+      </div>
+
+      <!-- Lasso Hint / Selection Toolbar -->
+      <div id="subLassoWrap" class="sub-group hidden">
+        <span id="lassoHintText" class="sub-hint">
+          ⬚ Umkreise Geschriebenes mit dem S Pen, um es zu markieren, zu verschieben oder zu löschen.
+        </span>
+        <div id="lassoToolbarActions" class="lasso-inline-actions hidden">
+          <button id="lassoDeleteBtn" class="mini-danger-btn">🗑️ Löschen</button>
+          <button id="lassoDuplicateBtn" class="mini-action-btn">📋 Duplizieren</button>
+          <button id="lassoClearSelBtn" class="mini-action-btn">✕ Auswahl aufheben</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Scrollable Pages Area -->
     <main id="viewport" class="viewport">
       <div id="emptyState" class="empty-state">
         <div class="empty-card">
-          <h2>Bereit zum Lernen</h2>
-          <p>Wähle links ein <strong>NNTI Assignment</strong>, Vorlesungsfolien oder erstelle ein neues Notizbuch.</p>
+          <h2>Master Informatik – Live Notes</h2>
+          <p>Wähle links ein <strong>Fach</strong> (z. B. <em>NNTI</em>, <em>IAM</em>, <em>DTSP</em>) und öffne ein Übungsblatt, Folien oder erstelle ein neues Notizbuch.</p>
           <ul class="tips-list">
-            <li><strong>0 Klicks beim Lernen:</strong> Jeder Strich mit dem S Pen wird nach ~1 Sekunde automatisch gespeichert.</li>
-            <li><strong>Palm Rejection:</strong> Finger scrollen &amp; zoomen, nur der S Pen schreibt (umschaltbar oben über <em>„Nur S-Pen“</em>).</li>
-            <li><strong>S-Pen Knopf:</strong> Halte die Taste am S Pen gedrückt, um Striche sofort wegzuradieren.</li>
-            <li><strong>Rechenseiten:</strong> Füge unter jeder PDF-Seite beliebig viele Karo- oder Blankoseiten ein.</li>
+            <li><strong>Numerische Stärken-Skala:</strong> Für Stift, Textmarker und Radiergummi separat einstellbar wie in Samsung Notes.</li>
+            <li><strong>2 Radiergummi-Modi:</strong> <em>Strichradierer</em> (ganzer Strich) oder <em>Bereichsradierer</em> (radiert punktgenau nur den gewählten Kreisbereich).</li>
+            <li><strong>Lasso-Werkzeug:</strong> Geschriebenes einkreisen zum Löschen, Verschieben, Duplizieren oder Umfärben.</li>
+            <li><strong>Google Drive &amp; Live-Sync:</strong> Synchronisiert mit deinem Ordner <code>Master_Informatik</code> und Antigravity (0 Duplikate, 0 Klicks).</li>
           </ul>
           <div class="empty-actions">
-            <button id="emptyOpenSidebarBtn" class="primary-btn">Dokument auswählen</button>
-            <button id="emptyNewNoteBtn" class="secondary-btn">+ Freies Notizbuch starten</button>
+            <button id="emptyOpenSidebarBtn" class="primary-btn">Fach &amp; Dokument wählen</button>
+            <button id="emptyNewNoteBtn" class="secondary-btn">+ Neues Notizbuch starten</button>
           </div>
         </div>
       </div>
@@ -168,8 +224,11 @@
   <div id="newNotebookModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <h3>Neues Notizbuch erstellen</h3>
+      <label class="field-label">Fach / Ordner (Master Informatik)
+        <select id="notebookCourseSelect"></select>
+      </label>
       <label class="field-label">Titel
-        <input id="notebookTitleInput" type="text" placeholder="z. B. Kapitel 5 Backprop Notizen" />
+        <input id="notebookTitleInput" type="text" placeholder="z. B. Übungsblatt 7 Rechnung" />
       </label>
       <label class="field-label">Papierart
         <select id="notebookPaperSelect">
@@ -186,14 +245,14 @@
     </div>
   </div>
 
-  <!-- Cloud Sync Settings Modal (GitHub Private Repo) -->
+  <!-- Cloud Sync Settings Modal -->
   <div id="cloudModal" class="modal-backdrop hidden">
     <div class="modal-card wide">
-      <h3>🔒 GitHub Cloud-Sync (Handy, Tablet &amp; Antigravity)</h3>
+      <h3>🔒 Master Informatik Cloud &amp; Google Drive Sync</h3>
       <p class="modal-desc">
-        Alle deine NNTI-Übungsblätter und Notizen liegen privat geschützt in deinem Repository
-        <strong><code>zehe2000/nnti-notes-private</code></strong>. Trage hier einmalig auf Tablet &amp; Handy deinen
-        GitHub Fine-Grained Token ein (bleibt nur lokal auf diesem Gerät gespeichert).
+        Deine Fächer aus <strong>Google Drive (<code>Master_Informatik</code>)</strong> und deine Live-Notizen werden
+        privat über dein Repository <strong><code>zehe2000/nnti-notes-private</code></strong> synchronisiert –
+        ohne Duplikate und ohne stündlichen Login.
       </p>
 
       <div class="auth-box">
@@ -223,7 +282,6 @@
     </div>
   </div>
 
-  <!-- PDF.js (ES Module via CDN, cached offline by Service Worker) -->
   <script type="module" src="app.js"></script>
 </body>
 </html>

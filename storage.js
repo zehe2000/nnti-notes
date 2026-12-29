@@ -1,7 +1,9 @@
 // Offline-first storage (IndexedDB) + Local PC Server + GitHub Private Repo Cloud Sync
+// Supports multi-course Master Informatik hierarchy (NNTI, IAM, DTSP, + custom Drive courses)
 const DB_NAME = "nnti_live_notes_db";
 const DB_VERSION = 1;
 const DEFAULT_GH_REPO = "zehe2000/nnti-notes-private";
+const DEFAULT_COURSES = ["NNTI", "IAM", "DTSP"];
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -58,16 +60,36 @@ export class StorageManager {
     this.onStatusChange = onStatusChange || (() => {});
     this.localApiAvailable = false;
     this.ghConfig = this.loadGhConfig();
-    this.ghTreeCache = null; // path -> blob sha
+    this.ghTreeCache = null;
     this.ghSyncInFlight = false;
     this.pendingGhTask = null;
+    this.customCourses = this.loadCustomCourses();
 
     window.addEventListener("online", () => this.flushDirtyDocuments());
   }
 
-  // --- GitHub Private Repo Config ---
+  loadCustomCourses() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("master_courses_list") || "null");
+      if (Array.isArray(saved) && saved.length > 0) {
+        return Array.from(new Set([...DEFAULT_COURSES, ...saved]));
+      }
+    } catch {
+      // ignore
+    }
+    return [...DEFAULT_COURSES];
+  }
+
+  addCourse(courseName) {
+    const clean = (courseName || "").trim();
+    if (!clean) return;
+    if (!this.customCourses.includes(clean)) {
+      this.customCourses.push(clean);
+      localStorage.setItem("master_courses_list", JSON.stringify(this.customCourses));
+    }
+  }
+
   loadGhConfig() {
-    // Allow 1-tap setup via URL hash #gh_token=... (never sent over HTTP, immediately cleared)
     if (window.location.hash && window.location.hash.includes("gh_token=")) {
       const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
       const hashToken = (params.get("gh_token") || "").trim();
@@ -138,7 +160,6 @@ export class StorageManager {
   }
 
   async init() {
-    // Check if Local Python Live Server is running on same origin (not on github.io)
     if (!window.location.hostname.endsWith("github.io")) {
       try {
         const ctrl = new AbortController();
@@ -160,12 +181,11 @@ export class StorageManager {
   getModeLabel() {
     const parts = [];
     if (this.localApiAvailable) parts.push("PC-Live");
-    if (this.isCloudAuthenticated()) parts.push("GitHub-Cloud 🔒");
+    if (this.isCloudAuthenticated()) parts.push("Cloud & Drive 🔒");
     if (parts.length === 0) return "Offline (Token fehlt)";
     return parts.join(" + ");
   }
 
-  // --- GitHub Git Tree & Blob Helpers (CORS-safe up to 100 MB, 0 redirects) ---
   async fetchGhHeadAndTree(force = false) {
     const repo = this.ghConfig.repo;
     const refRes = await fetch(`https://api.github.com/repos/${repo}/git/ref/heads/main`, {
@@ -242,21 +262,28 @@ export class StorageManager {
     return data.sha;
   }
 
-  // --- Catalog (Assignments, Slides, Notebooks) ---
+  // --- Catalog & Courses ---
   async getCatalog() {
     const byId = new Map();
 
     // 1. Cached catalog & local IndexedDB documents
     const cachedCatalog = await idbGetAll("catalog");
-    for (const item of cachedCatalog) byId.set(item.id, item);
+    for (const item of cachedCatalog) {
+      const norm = normalizeCatalogItem(item);
+      byId.set(norm.id, norm);
+      this.addCourse(norm.course);
+    }
 
     const localDocs = await idbGetAll("documents");
     for (const doc of localDocs) {
       const hasStrokes = (doc.pages || []).some((p) => (p.strokes || []).length > 0);
       const existing = byId.get(doc.id) || {};
+      const course = doc.course || existing.course || inferCourseFromPath(doc.pdfPath);
+      this.addCourse(course);
       byId.set(doc.id, {
         id: doc.id,
         title: doc.title || existing.title || doc.id,
+        course,
         category: doc.category || existing.category || "notebooks",
         pdfPath: doc.pdfPath || existing.pdfPath || null,
         hasNotes: hasStrokes || Boolean(existing.hasNotes),
@@ -270,7 +297,9 @@ export class StorageManager {
         const res = await fetch("./api/catalog", { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
-          for (const item of data.items || []) {
+          for (const rawItem of data.items || []) {
+            const item = normalizeCatalogItem(rawItem);
+            this.addCourse(item.course);
             const prev = byId.get(item.id);
             const merged = {
               ...prev,
@@ -292,10 +321,14 @@ export class StorageManager {
       try {
         const { files } = await this.fetchGhHeadAndTree(true);
 
-        // Read catalog.json if present
         if (files.has("catalog.json")) {
           const catJson = await this.fetchGhBlobJson("catalog.json");
-          for (const item of catJson?.items || []) {
+          for (const c of catJson?.courses || []) {
+            this.addCourse(c);
+          }
+          for (const rawItem of catJson?.items || []) {
+            const item = normalizeCatalogItem(rawItem);
+            this.addCourse(item.course);
             const prev = byId.get(item.id);
             const merged = {
               ...prev,
@@ -308,26 +341,31 @@ export class StorageManager {
           }
         }
 
-        // Also discover any PDF files directly inside `pdfs/` in the tree
+        // Auto-discover any PDFs in `pdfs/` not already tracked by pdfPath
+        const trackedPdfPaths = new Set(
+          Array.from(byId.values())
+            .map((x) => x.pdfPath)
+            .filter(Boolean)
+        );
+
         for (const path of files.keys()) {
           if (path.startsWith("pdfs/") && path.toLowerCase().endsWith(".pdf")) {
-            const relPdf = path.slice("pdfs/".length); // e.g. Assignments/Assignment07.pdf
-            const parts = relPdf.split("/");
-            const fileName = parts[parts.length - 1];
-            const stem = fileName.replace(/\.pdf$/i, "");
-            const category = relPdf.startsWith("Lecture_Slides/") ? "slides" : "assignments";
-            const docId = slugifyId(category, stem);
-            const hasSavedDoc = files.has(`documents/${docId}.json`);
-            const prev = byId.get(docId);
+            const relPdf = path.slice("pdfs/".length);
+            if (trackedPdfPaths.has(relPdf)) continue;
+            const parsed = parseRelPdfPath(relPdf);
+            this.addCourse(parsed.course);
+            const hasSavedDoc = files.has(`documents/${parsed.id}.json`);
+            const prev = byId.get(parsed.id);
             const merged = {
-              id: docId,
-              title: prev?.title || stem,
-              category: prev?.category || category,
+              id: parsed.id,
+              title: prev?.title || parsed.title,
+              course: prev?.course || parsed.course,
+              category: prev?.category || parsed.category,
               pdfPath: relPdf,
               hasNotes: Boolean(prev?.hasNotes || hasSavedDoc),
               updatedAt: prev?.updatedAt || 0,
             };
-            byId.set(docId, merged);
+            byId.set(parsed.id, merged);
             await idbPut("catalog", merged);
           }
         }
@@ -341,7 +379,10 @@ export class StorageManager {
     );
   }
 
-  // --- Load PDF Bytes (IndexedDB cache -> Local Server -> GitHub Private Repo) ---
+  getCourses() {
+    return [...this.customCourses];
+  }
+
   async loadPdfBytes(docId, pdfPath) {
     const cached = await idbGet("pdfs", docId);
     if (cached?.bytes) {
@@ -369,7 +410,7 @@ export class StorageManager {
     if (!this.isCloudAuthenticated() && !this.localApiAvailable) {
       throw new Error("Bitte zuerst unten links unter „☁️ Cloud-Sync“ deinen GitHub Token verbinden.");
     }
-    throw new Error("PDF konnte nicht gefunden werden (weder im Offline-Cache noch in der Cloud).");
+    throw new Error("PDF konnte nicht gefunden werden.");
   }
 
   async saveImportedPdfBytes(docId, pdfPath, arrayBuffer) {
@@ -401,7 +442,6 @@ export class StorageManager {
     }
   }
 
-  // --- Load Document State (merges newest between IndexedDB, Local PC, and GitHub) ---
   async loadDocument(docId) {
     let best = await idbGet("documents", docId);
 
@@ -436,9 +476,9 @@ export class StorageManager {
     return best;
   }
 
-  // --- Save Document & Live Page Snapshot (0-Click Live Sync, 0 Duplicates) ---
   async saveLiveState(doc, activePageIndex, pagePngBlob) {
     doc.updatedAt = Date.now();
+    doc.course = doc.course || inferCourseFromPath(doc.pdfPath);
     doc.dirty = true;
     await idbPut("documents", doc);
 
@@ -446,6 +486,7 @@ export class StorageManager {
     await idbPut("catalog", {
       id: doc.id,
       title: doc.title,
+      course: doc.course,
       category: doc.category,
       pdfPath: doc.pdfPath || null,
       hasNotes,
@@ -458,6 +499,7 @@ export class StorageManager {
     const liveMeta = {
       docId: doc.id,
       title: doc.title,
+      course: doc.course,
       category: doc.category,
       activePageIndex,
       activePageNumber: activePageIndex + 1,
@@ -483,7 +525,7 @@ export class StorageManager {
         });
         if (res.ok) localOk = true;
       } catch {
-        // Local unreachable
+        // Ignore
       }
     }
 
@@ -514,7 +556,6 @@ export class StorageManager {
       this.pendingGhTask = null;
       try {
         await this.pushTaskToGitHub(task.doc, task.liveMeta, task.pagePngBlob);
-        // Mark clean in IDB if no newer edits happened during upload
         const latestInDb = await idbGet("documents", task.doc.id);
         if (latestInDb && latestInDb.updatedAt <= task.doc.updatedAt) {
           latestInDb.dirty = false;
@@ -544,7 +585,10 @@ export class StorageManager {
         path: `documents/${safeFile}`,
         sha,
       })),
-      this.createGhBlob(JSON.stringify({ items: allCatalog }, null, 2), "utf-8").then((sha) => ({
+      this.createGhBlob(
+        JSON.stringify({ courses: this.customCourses, items: allCatalog }, null, 2),
+        "utf-8"
+      ).then((sha) => ({
         path: "catalog.json",
         sha,
       })),
@@ -563,7 +607,6 @@ export class StorageManager {
       const b64 = await blobToBase64(pagePngBlob);
       const safeFolder = safeFile.replace(/\.json$/, "");
       const pageNum = String(liveMeta.activePageNumber).padStart(3, "0");
-      // Upload PNG blob ONCE and reference its SHA in both _live/current_page.png AND pages/<doc>/page_NNN.png!
       blobJobs.push(
         this.createGhBlob(b64, "base64").then((sha) => [
           { path: "_live/current_page.png", sha },
@@ -581,7 +624,7 @@ export class StorageManager {
     }));
 
     const pageInfo = liveMeta ? ` (Seite ${liveMeta.activePageNumber})` : "";
-    await this.commitTreeEntries(treeEntries, `Live sync: ${doc.title}${pageInfo}`);
+    await this.commitTreeEntries(treeEntries, `Live sync [${doc.course}]: ${doc.title}${pageInfo}`);
   }
 
   async commitTreeEntries(treeEntries, message) {
@@ -627,7 +670,6 @@ export class StorageManager {
         return;
       }
 
-      // Retry once if another device updated main simultaneously (422 fast-forward conflict)
       if (refRes.status !== 422 || attempt === 1) {
         throw new Error(`GitHub Branch Update Fehler (${refRes.status})`);
       }
@@ -668,9 +710,64 @@ export class StorageManager {
   }
 }
 
+function inferCourseFromPath(pdfPath) {
+  if (!pdfPath) return "NNTI";
+  const parts = pdfPath.replace(/^\/+/, "").split("/");
+  if (parts[0] === "Assignments" || parts[0] === "Lecture_Slides" || parts[0] === "Imported") {
+    if (parts[0] === "Imported" && parts.length >= 3) return parts[1];
+    return "NNTI";
+  }
+  return parts[0] || "NNTI";
+}
+
+function normalizeCatalogItem(item) {
+  return {
+    ...item,
+    course: item.course || inferCourseFromPath(item.pdfPath),
+    category: item.category || "notebooks",
+  };
+}
+
+function parseRelPdfPath(relPdf) {
+  // Supports both legacy `Assignments/Assignment07.pdf` (course=NNTI)
+  // and multi-course `<Course>/<Kind>/<File>.pdf` (e.g. `IAM/Tutorials/01)_Tutorial.pdf`)
+  const parts = relPdf.split("/");
+  const fileName = parts[parts.length - 1];
+  const stem = fileName.replace(/\.pdf$/i, "");
+
+  if (parts[0] === "Assignments" || parts[0] === "Lecture_Slides") {
+    const category = parts[0] === "Lecture_Slides" ? "slides" : "assignments";
+    return {
+      id: slugifyId(category, stem),
+      title: stem,
+      course: "NNTI",
+      category,
+    };
+  }
+
+  const course = parts[0] === "Imported" && parts.length >= 3 ? parts[1] : parts[0];
+  const lowerRel = relPdf.toLowerCase();
+  const isSlide =
+    lowerRel.includes("lecture") ||
+    lowerRel.includes("slides") ||
+    lowerRel.includes("vorlesung") ||
+    lowerRel.includes("material") ||
+    lowerRel.includes("objectivism");
+  const category = isSlide ? "slides" : "assignments";
+  return {
+    id: slugifyId(`${course}_${category}`, stem),
+    title: stem,
+    course,
+    category,
+  };
+}
+
 function slugifyId(prefix, stem) {
-  const clean = stem.replace(/[^a-zA-Z0-9äöüÄÖÜß_-]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
-  return `${prefix}_${clean}`;
+  const clean = `${prefix}_${stem}`
+    .replace(/[^a-zA-Z0-9äöüÄÖÜß_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+  return clean;
 }
 
 function safeDocFileName(docId) {
