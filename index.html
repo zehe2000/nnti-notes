@@ -127,6 +127,9 @@
       </div>
 
       <div class="topbar-right">
+        <button id="darkModeToggleBtn" class="pill-toggle" title="Zwischen Hellmodus und Darkmode (inkl. dunklem Papier &amp; PDF) wechseln">
+          🌙 Dark
+        </button>
         <div id="syncStatus" class="sync-status synced" title="Automatische Live-Speicherung aktiv">
           <span class="status-dot"></span>
           <span id="syncStatusText">Bereit</span>
@@ -136,21 +139,9 @@
 
     <!-- Samsung-Notes-Style Context Sub-Toolbar (Numeric Thickness Scale, Eraser Mode, Colors, Lasso Info) -->
     <div id="subToolbar" class="sub-toolbar">
-      <!-- Colors (shown for Pen, Highlighter, or active Lasso selection) -->
+      <!-- Colors (shown for Pen, Highlighter, or active Lasso selection; 2nd click edits swatch!) -->
       <div id="subColorsWrap" class="sub-group">
-        <div class="color-group" id="colorGroup">
-          <button class="color-swatch active" data-color="#0f172a" style="background:#0f172a" title="Schwarz/Dunkelblau"></button>
-          <button class="color-swatch" data-color="#2563eb" style="background:#2563eb" title="Blau"></button>
-          <button class="color-swatch" data-color="#dc2626" style="background:#dc2626" title="Rot"></button>
-          <button class="color-swatch" data-color="#16a34a" style="background:#16a34a" title="Grün"></button>
-          <button class="color-swatch" data-color="#facc15" style="background:#facc15" title="Gelb"></button>
-          <button class="color-swatch" data-color="#f97316" style="background:#f97316" title="Orange"></button>
-          <button class="color-swatch" data-color="#7c3aed" style="background:#7c3aed" title="Lila"></button>
-          <label class="custom-color-label" title="Beliebige Farbe wählen">
-            <input id="customColorInput" type="color" value="#0f172a" />
-            <span>+</span>
-          </label>
-        </div>
+        <div class="color-group" id="colorGroup"></div>
       </div>
 
       <!-- Eraser Mode Toggle (shown when Eraser is active) -->
@@ -279,6 +270,19 @@
         <button id="closeCloudModalBtn" class="ghost-btn">Schließen</button>
         <button id="saveCloudConfigBtn" class="primary-btn">Verbinden &amp; Synchronisieren</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Swatch Color Editor Popover (opened on 2nd click on active color dot) -->
+  <div id="colorEditPopover" class="color-popover hidden">
+    <div class="color-popover-title">Farbpunkt anpassen</div>
+    <div id="colorPresetGrid" class="color-preset-grid"></div>
+    <div class="color-popover-custom">
+      <label class="custom-picker-row">
+        <span>Eigene Farbe:</span>
+        <input id="swatchColorPickerInput" type="color" value="#2563eb" />
+      </label>
+      <button id="resetSwatchesBtn" class="mini-link-btn">Standard</button>
     </div>
   </div>
 
