@@ -1,9 +1,9 @@
-const CACHE_NAME = "nnti-notes-v7";
+const CACHE_NAME = "nnti-notes-v8";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css?v=5",
-  "./app.js?v=7",
+  "./app.js?v=8",
   "./storage.js?v=5",
   "./manifest.json?v=5",
   "./icon.svg"

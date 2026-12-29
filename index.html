@@ -86,13 +86,13 @@
 
       <!-- Main Tools -->
       <div class="toolbar-tools" id="drawingToolbar">
-        <button class="tool-btn active" data-tool="pen" title="Stift (S Pen)">
+        <button class="tool-btn active" data-tool="pen" aria-controls="subSizeWrap" aria-expanded="false" title="Stift (S Pen)">
           ✏️ <span class="tool-label">Stift</span>
         </button>
-        <button class="tool-btn" data-tool="highlighter" title="Textmarker">
+        <button class="tool-btn" data-tool="highlighter" aria-controls="subSizeWrap" aria-expanded="false" title="Textmarker">
           🖍️ <span class="tool-label">Marker</span>
         </button>
-        <button class="tool-btn" data-tool="eraser" title="Radiergummi (Strich- oder Bereichsradierer)">
+        <button class="tool-btn" data-tool="eraser" aria-controls="subSizeWrap" aria-expanded="false" title="Radiergummi (Strich- oder Bereichsradierer)">
           🧽 <span class="tool-label">Radierer</span>
         </button>
         <button class="tool-btn" data-tool="lasso" title="Lasso-Auswahl (Markieren, Verschieben, Löschen)">
@@ -156,8 +156,8 @@
         </div>
       </div>
 
-      <!-- Numeric Thickness Scale Slider (Samsung Notes style, shown for Pen, Highlighter & Eraser) -->
-      <div id="subSizeWrap" class="sub-group slider-group">
+      <!-- Numeric thickness controls open when the selected tool is tapped again. -->
+      <div id="subSizeWrap" class="sub-group slider-group hidden">
         <span id="sizeSliderLabel" class="sub-label">Stärke</span>
         <button id="sizeDecBtn" class="step-btn" title="Kleiner">−</button>
         <input id="sizeRangeInput" type="range" min="1" max="50" step="1" value="5" class="thickness-slider" />
@@ -280,6 +280,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>

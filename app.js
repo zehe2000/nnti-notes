@@ -57,6 +57,7 @@ const state = {
   darkMode: savedPrefs.darkMode !== undefined ? Boolean(savedPrefs.darkMode) : true,
   tool: "pen", // 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'pan'
   lastDrawTool: "pen",
+  sizeControls: "idle",
   eraserMode: savedPrefs.eraserMode || "stroke", // 'stroke' | 'area'
   scales: {
     pen: Number(savedPrefs.penScale) || SCALE_SPEC.pen.defaultVal,
@@ -255,7 +256,7 @@ let lastCatalogItems = [];
 async function boot() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
-      .register("./sw.js?v=7")
+      .register("./sw.js?v=8")
       .then((reg) => reg.update().catch(() => {}))
       .catch(() => {});
   }
@@ -949,6 +950,7 @@ function setActiveTool(newTool) {
   }
 
   state.tool = newTool;
+  state.sizeControls = "idle";
   if (newTool === "highlighter") {
     state.activeSwatchIndex = state.lastHighlighterSwatchIndex;
     state.color = state.swatches[state.activeSwatchIndex] || "#facc15";
@@ -973,6 +975,12 @@ function updateEraserModeUI() {
 
 function refreshSubToolbarUI() {
   const t = state.tool;
+  const showSizeControls = Boolean(SCALE_SPEC[t]) && state.sizeControls === "open";
+  el.subSizeWrap.classList.toggle("hidden", !showSizeControls);
+  document.querySelectorAll('[aria-controls="subSizeWrap"]').forEach((button) => {
+    button.setAttribute("aria-expanded", String(showSizeControls && button.dataset.tool === t));
+  });
+
   if (t === "pan") {
     el.subToolbar.classList.add("hidden");
     return;
@@ -986,7 +994,6 @@ function refreshSubToolbarUI() {
   );
   el.subEraserModeWrap.classList.toggle("hidden", t !== "eraser");
   el.subEraserExtraWrap.classList.toggle("hidden", t !== "eraser");
-  el.subSizeWrap.classList.toggle("hidden", !(t === "pen" || t === "highlighter" || t === "eraser"));
   el.subLassoWrap.classList.toggle("hidden", t !== "lasso");
 
   if (t === "lasso") {
@@ -2163,7 +2170,14 @@ function bindUIEvents() {
   // Primary tools
   document.querySelectorAll(".tool-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      setActiveTool(btn.dataset.tool);
+      const tool = btn.dataset.tool;
+      if (tool !== state.tool) {
+        setActiveTool(tool);
+        if (SCALE_SPEC[tool]) state.sizeControls = "ready";
+      } else if (SCALE_SPEC[tool]) {
+        state.sizeControls = state.sizeControls === "ready" ? "open" : "ready";
+        refreshSubToolbarUI();
+      }
     });
   });
 
