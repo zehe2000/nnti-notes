@@ -255,7 +255,7 @@ let lastCatalogItems = [];
 async function boot() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
-      .register("./sw.js?v=6")
+      .register("./sw.js?v=7")
       .then((reg) => reg.update().catch(() => {}))
       .catch(() => {});
   }
@@ -1054,8 +1054,15 @@ function shouldAcceptPointer(e) {
   return true;
 }
 
+const isSamsungInternet = /\bSamsungBrowser\//.test(navigator.userAgent);
+
 function isPenEraserHeld(e) {
-  return e.pointerType === "pen" && (e.buttons & (2 | 32)) !== 0;
+  if (e.pointerType !== "pen") return false;
+  if ((e.buttons & (2 | 32)) !== 0) return true;
+
+  // Samsung Internet on the Tab S6 Lite reports button 0 on moves while
+  // the side button is held and -1 after release. Both can have buttons=1.
+  return isSamsungInternet && e.type === "pointermove" && e.button === 0 && e.buttons === 1;
 }
 
 function hasPenContact(e) {
