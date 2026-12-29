@@ -1,4 +1,4 @@
-import { StorageManager } from "./storage.js";
+import { StorageManager } from "./storage.js?v=5";
 
 const PDFJS_VERSION = "4.8.69";
 const PDFJS_MODULE_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.mjs`;
@@ -254,29 +254,39 @@ let lastCatalogItems = [];
 // --- Boot ---
 async function boot() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    navigator.serviceWorker
+      .register("./sw.js?v=5")
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   }
 
   if (window.innerWidth <= 1024) {
     setSidebarOpen(false);
   }
 
-  applyDarkModeUI(false);
-  el.penOnlyToggle.classList.toggle("active", state.penOnly);
-  el.penOnlyToggle.textContent = state.penOnly ? "🖊️ Nur S-Pen" : "👆 Finger + Stift";
-
-  buildColorPresetGrid();
-  renderColorSwatches();
-  bindUIEvents();
-  updateEraserModeUI();
-  refreshSubToolbarUI();
+  try {
+    applyDarkModeUI(false);
+    if (el.penOnlyToggle) {
+      el.penOnlyToggle.classList.toggle("active", state.penOnly);
+      el.penOnlyToggle.textContent = state.penOnly ? "🖊️ Nur S-Pen" : "👆 Finger + Stift";
+    }
+    buildColorPresetGrid();
+    renderColorSwatches();
+    bindUIEvents();
+    updateEraserModeUI();
+    refreshSubToolbarUI();
+  } catch (uiErr) {
+    console.error("UI Init Warnung:", uiErr);
+  }
 
   await storage.init();
-  el.connectionModeBadge.textContent = storage.getModeLabel();
+  if (el.connectionModeBadge) {
+    el.connectionModeBadge.textContent = storage.getModeLabel();
+  }
   await refreshCatalogUI(false);
 
   if (!storage.localApiAvailable && !storage.isCloudAuthenticated()) {
-    el.cloudSettingsBtn.click();
+    el.cloudSettingsBtn?.click();
   }
 
   const lastDocId = localStorage.getItem("nnti_last_doc_id");
@@ -291,8 +301,10 @@ async function boot() {
 // --- Dark Mode ---
 function applyDarkModeUI(rerenderPages = true) {
   document.body.classList.toggle("dark-mode", state.darkMode);
-  el.darkModeToggleBtn.classList.toggle("active", state.darkMode);
-  el.darkModeToggleBtn.textContent = state.darkMode ? "🌙 Dark" : "☀️ Hell";
+  if (el.darkModeToggleBtn) {
+    el.darkModeToggleBtn.classList.toggle("active", state.darkMode);
+    el.darkModeToggleBtn.textContent = state.darkMode ? "🌙 Dark" : "☀️ Hell";
+  }
   renderColorSwatches();
   updateSizePreviewDot();
 

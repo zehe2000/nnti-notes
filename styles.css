@@ -986,15 +986,29 @@ body.dark-mode .ink-canvas {
 
 /* Empty State */
 .empty-state {
-  max-width: 580px;
-  margin: 34px auto;
+  max-width: 440px;
+  margin: 64px auto;
 }
 
 .empty-card {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 24px;
+  padding: 28px 24px;
+}
+
+.empty-card.minimal {
+  text-align: center;
+}
+
+.empty-card.minimal .empty-actions {
+  justify-content: center;
+}
+
+.empty-sub {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin: 6px 0 0;
 }
 
 .empty-card h2 {

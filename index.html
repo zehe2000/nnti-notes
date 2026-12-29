@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Master Informatik Notes</title>
-  <link rel="manifest" href="manifest.json" />
+  <link rel="manifest" href="manifest.json?v=5" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <!-- Sidebar Overlay for mobile/tablet -->
@@ -191,18 +191,12 @@
     <!-- Scrollable Pages Area -->
     <main id="viewport" class="viewport">
       <div id="emptyState" class="empty-state">
-        <div class="empty-card">
-          <h2>Master Informatik – Live Notes</h2>
-          <p>Wähle links ein <strong>Fach</strong> (z. B. <em>NNTI</em>, <em>IAM</em>, <em>DTSP</em>) und öffne ein Übungsblatt, Folien oder erstelle ein neues Notizbuch.</p>
-          <ul class="tips-list">
-            <li><strong>Numerische Stärken-Skala:</strong> Für Stift, Textmarker und Radiergummi separat einstellbar wie in Samsung Notes.</li>
-            <li><strong>2 Radiergummi-Modi:</strong> <em>Strichradierer</em> (ganzer Strich) oder <em>Bereichsradierer</em> (radiert punktgenau nur den gewählten Kreisbereich).</li>
-            <li><strong>Lasso-Werkzeug:</strong> Geschriebenes einkreisen zum Löschen, Verschieben, Duplizieren oder Umfärben.</li>
-            <li><strong>Google Drive &amp; Live-Sync:</strong> Synchronisiert mit deinem Ordner <code>Master_Informatik</code> und Antigravity (0 Duplikate, 0 Klicks).</li>
-          </ul>
+        <div class="empty-card minimal">
+          <h2>Master Informatik</h2>
+          <p class="empty-sub">Wähle links ein Dokument aus oder starte eine neue Notiz.</p>
           <div class="empty-actions">
-            <button id="emptyOpenSidebarBtn" class="primary-btn">Fach &amp; Dokument wählen</button>
-            <button id="emptyNewNoteBtn" class="secondary-btn">+ Neues Notizbuch starten</button>
+            <button id="emptyOpenSidebarBtn" class="primary-btn">Dokument öffnen</button>
+            <button id="emptyNewNoteBtn" class="secondary-btn">+ Neues Notizbuch</button>
           </div>
         </div>
       </div>
@@ -286,6 +280,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>

@@ -1,11 +1,11 @@
-const CACHE_NAME = "nnti-notes-v4";
+const CACHE_NAME = "nnti-notes-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css",
-  "./app.js",
-  "./storage.js",
-  "./manifest.json",
+  "./styles.css?v=5",
+  "./app.js?v=5",
+  "./storage.js?v=5",
+  "./manifest.json?v=5",
   "./icon.svg"
 ];
 
@@ -29,9 +29,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
   if (url.pathname.includes("/api/")) return;
-  if (url.hostname.includes("supabase.co")) return;
+  if (url.hostname === "api.github.com") return;
 
-  // Cache PDF.js CDN files for 100% offline phone/tablet usage
   if (url.hostname === "cdn.jsdelivr.net") {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
@@ -45,10 +44,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first with offline cache fallback for app shell
+  // Always network-first with cache: "no-cache" for same-origin files so updates apply immediately!
   if (url.origin === self.location.origin) {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: "no-cache" })
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();
