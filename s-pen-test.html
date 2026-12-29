@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>S-Pen-Tastentest</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    main { max-width: 42rem; margin: auto; padding: 1rem; }
+    h1 { margin-top: 0; }
+    .steps { display: flex; flex-wrap: wrap; gap: .5rem; }
+    button { font: inherit; padding: .5rem .75rem; }
+    button[aria-pressed="true"] { outline: 2px solid currentColor; }
+    #pad {
+      display: grid;
+      place-items: center;
+      min-height: 12rem;
+      border: 2px dashed GrayText;
+      border-radius: .75rem;
+      background: Canvas;
+      color: CanvasText;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    #result { width: 100%; min-height: 12rem; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>S-Pen-Tastentest</h1>
+    <div class="steps" aria-label="Testschritt">
+      <button type="button" aria-pressed="true">1. Normal schreiben</button>
+      <button type="button" aria-pressed="false">2. Taste vor Kontakt</button>
+      <button type="button" aria-pressed="false">3. Taste beim Kontakt</button>
+    </div>
+    <p id="instruction" aria-live="polite"></p>
+    <div id="pad">Testfläche für den S-Pen</div>
+    <p>Der Test läuft auf deinem Gerät und speichert keine Notizen.</p>
+    <label for="result">Testergebnis</label>
+    <textarea id="result" readonly spellcheck="false"></textarea>
+    <button id="copy" type="button">Ergebnis kopieren</button>
+    <button id="reset" type="button">Neu starten</button>
+    <span id="status" role="status"></span>
+  </main>
+  <script>
+    const steps = [
+      "Zieh einen kurzen Strich über die Fläche, ohne die Taste zu drücken.",
+      "Drücke die Taste, während die Spitze knapp über der Fläche schwebt. Zieh mit gedrückter Taste einen Strich. Heb die Spitze ab und lass dann die Taste los.",
+      "Zieh einen Strich. Drücke und löse die Taste beim Weiterziehen, während die Spitze auf dem Bildschirm bleibt.",
+    ];
+    const buttons = [...document.querySelectorAll(".steps button")];
+    const instruction = document.getElementById("instruction");
+    const result = document.getElementById("result");
+    const status = document.getElementById("status");
+    const pad = document.getElementById("pad");
+    const traces = steps.map(() => []);
+    let activeStep = 0;
+
+    function renderResult() {
+      result.value = traces.map((trace, index) => {
+        const lines = trace.map(({ signal, count }) => count > 1 ? `${signal} ×${count}` : signal);
+        return [buttons[index].textContent, ...lines, ""].join("\n");
+      }).join("\n");
+    }
+
+    function selectStep(index) {
+      activeStep = index;
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
+      instruction.textContent = steps[index];
+    }
+
+    function record(event) {
+      if (event.type === "contextmenu") event.preventDefault();
+      const { type, pointerType, button, buttons: mask, pressure } = event;
+      const fields = [type, pointerType || "mouse", `button=${button}`, `buttons=${mask}`];
+      if (typeof pressure === "number") fields.push(pressure > 0 ? "Druck>0" : "Druck=0");
+      const signal = fields.join(" ");
+      const trace = traces[activeStep];
+      const last = trace[trace.length - 1];
+      if (last?.signal === signal) {
+        last.count++;
+      } else {
+        trace.push({ signal, count: 1 });
+        if (trace.length > 60) trace.splice(1, 1);
+      }
+      renderResult();
+    }
+
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mouseup", "contextmenu"]) {
+      pad.addEventListener(type, record);
+    }
+    buttons.forEach((button, index) => button.addEventListener("click", () => selectStep(index)));
+    document.getElementById("reset").addEventListener("click", () => {
+      traces.forEach(trace => { trace.length = 0; });
+      status.textContent = "";
+      selectStep(0);
+      renderResult();
+    });
+    document.getElementById("copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(result.value);
+        status.textContent = "Kopiert";
+      } catch {
+        result.focus();
+        result.select();
+        status.textContent = "Markiert. Bitte manuell kopieren.";
+      }
+    });
+    selectStep(0);
+    renderResult();
+  </script>
+</body>
+</html>
