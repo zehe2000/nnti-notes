@@ -295,6 +295,7 @@ export class StorageManager {
 
     const cachedCatalog = await idbGetAll("catalog");
     for (const item of cachedCatalog) {
+      if (!isCatalogSource(item)) continue;
       const norm = normalizeCatalogItem(item);
       byId.set(norm.id, norm);
       this.addCourse(norm.course);
@@ -305,8 +306,7 @@ export class StorageManager {
       const hasStrokes = (doc.pages || []).some((p) => (p.strokes || []).length > 0);
       const existing = byId.get(doc.id) || {};
       const course = doc.course || existing.course || inferCourseFromPath(doc.pdfPath);
-      this.addCourse(course);
-      byId.set(doc.id, {
+      const item = {
         id: doc.id,
         title: doc.title || existing.title || doc.id,
         course,
@@ -314,7 +314,10 @@ export class StorageManager {
         pdfPath: doc.pdfPath || existing.pdfPath || null,
         hasNotes: hasStrokes || Boolean(existing.hasNotes),
         updatedAt: Math.max(doc.updatedAt || 0, existing.updatedAt || 0),
-      });
+      };
+      if (!isCatalogSource(item)) continue;
+      this.addCourse(course);
+      byId.set(doc.id, item);
     }
 
     if (!skipNetwork && this.localApiAvailable) {
@@ -323,6 +326,7 @@ export class StorageManager {
         if (res.ok) {
           const data = await res.json();
           for (const rawItem of data.items || []) {
+            if (rawItem.pdfPath || !isCatalogSource(rawItem)) continue;
             const item = normalizeCatalogItem(rawItem);
             this.addCourse(item.course);
             const prev = byId.get(item.id);
@@ -351,6 +355,7 @@ export class StorageManager {
             this.addCourse(c);
           }
           for (const rawItem of catJson?.items || []) {
+            if (!isCatalogSource(rawItem)) continue;
             const item = normalizeCatalogItem(rawItem);
             this.addCourse(item.course);
             const prev = byId.get(item.id);
@@ -366,7 +371,7 @@ export class StorageManager {
           }
         }
 
-        // Also discover any standalone saved documents in `documents/*.json`
+        // Discover Drive PDFs missing from a catalog synchronized by another device.
         const trackedPdfPaths = new Set(
           Array.from(byId.values())
             .map((x) => x.pdfPath)
@@ -374,7 +379,7 @@ export class StorageManager {
         );
 
         for (const path of files.keys()) {
-          if (path.startsWith("pdfs/") && path.toLowerCase().endsWith(".pdf")) {
+          if (path.startsWith("pdfs/") && isDrivePdfPath(path.slice("pdfs/".length))) {
             const relPdf = path.slice("pdfs/".length);
             if (trackedPdfPaths.has(relPdf)) continue;
             const parsed = parseRelPdfPath(relPdf);
@@ -409,62 +414,25 @@ export class StorageManager {
   }
 
   async loadPdfBytes(docId, pdfPath) {
+    if (!isDrivePdfPath(pdfPath)) {
+      throw new Error("PDFs werden aus Google Drive (Master_Informatik) übernommen.");
+    }
+
     const cached = await idbGet("pdfs", docId);
-    if (cached?.bytes) {
+    if (cached?.pdfPath === pdfPath && cached.bytes) {
       return cached.bytes.slice(0);
     }
 
-    if (this.localApiAvailable && pdfPath) {
-      const res = await fetch(`./api/pdf?path=${encodeURIComponent(pdfPath)}`);
-      if (res.ok) {
-        const bytes = await res.arrayBuffer();
-        await idbPut("pdfs", { id: docId, bytes: bytes.slice(0) });
-        return bytes;
-      }
+    if (!this.isCloudAuthenticated()) {
+      throw new Error("Verbinde Cloud-Sync, um dieses Drive-PDF zu laden.");
     }
 
-    if (this.isCloudAuthenticated() && pdfPath) {
-      const cleanRel = pdfPath.replace(/^\/+/, "");
-      const bytes = await this.fetchGhBlobBytes(`pdfs/${cleanRel}`);
-      if (bytes) {
-        await idbPut("pdfs", { id: docId, bytes: bytes.slice(0) });
-        return bytes;
-      }
-    }
-
-    if (!this.isCloudAuthenticated() && !this.localApiAvailable) {
-      throw new Error("Bitte zuerst unten links unter „☁️ Cloud-Sync“ deinen GitHub Token verbinden.");
+    const bytes = await this.fetchGhBlobBytes(`pdfs/${pdfPath}`);
+    if (bytes) {
+      await idbPut("pdfs", { id: docId, pdfPath, bytes: bytes.slice(0) });
+      return bytes;
     }
     throw new Error("PDF konnte nicht gefunden werden.");
-  }
-
-  async saveImportedPdfBytes(docId, pdfPath, arrayBuffer) {
-    await idbPut("pdfs", { id: docId, bytes: arrayBuffer.slice(0) });
-
-    if (this.localApiAvailable) {
-      try {
-        await fetch(`./api/upload-pdf?path=${encodeURIComponent(pdfPath)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/pdf" },
-          body: arrayBuffer.slice(0),
-        });
-      } catch {
-        // Ignore
-      }
-    }
-
-    if (this.isCloudAuthenticated() && navigator.onLine) {
-      try {
-        const b64 = arrayBufferToBase64(arrayBuffer);
-        const blobSha = await this.createGhBlob(b64, "base64");
-        await this.commitTreeEntries(
-          [{ path: `pdfs/${pdfPath.replace(/^\/+/, "")}`, mode: "100644", type: "blob", sha: blobSha }],
-          `Upload PDF: ${pdfPath}`
-        );
-      } catch (err) {
-        console.warn("PDF Upload zu GitHub fehlgeschlagen:", err);
-      }
-    }
   }
 
   async loadDocument(docId) {
@@ -625,7 +593,7 @@ export class StorageManager {
   async pushTaskToGitHub(doc, liveMeta, pagePngBlob) {
     const cleanDoc = { ...doc, dirty: false };
     const safeFile = safeDocFileName(doc.id);
-    const allCatalog = await idbGetAll("catalog");
+    const allCatalog = (await idbGetAll("catalog")).filter(isCatalogSource);
 
     const blobJobs = [
       this.createGhBlob(JSON.stringify(cleanDoc, null, 2), "utf-8").then((sha) => ({
@@ -757,6 +725,17 @@ export class StorageManager {
   }
 }
 
+function isDrivePdfPath(pdfPath) {
+  if (typeof pdfPath !== "string" || !/\.pdf$/i.test(pdfPath)) return false;
+  const parts = pdfPath.split("/");
+  return parts.length >= 3 && parts[1] === "Drive" &&
+    parts.every((part) => part && part !== "." && part !== "..");
+}
+
+function isCatalogSource(item) {
+  return item.pdfPath ? isDrivePdfPath(item.pdfPath) : (item.category || "notebooks") === "notebooks";
+}
+
 function inferCourseFromPath(pdfPath) {
   if (!pdfPath) return "NNTI";
   const parts = pdfPath.replace(/^\/+/, "").split("/");
@@ -780,17 +759,7 @@ function parseRelPdfPath(relPdf) {
   const fileName = parts[parts.length - 1];
   const stem = fileName.replace(/\.pdf$/i, "");
 
-  if (parts[0] === "Assignments" || parts[0] === "Lecture_Slides") {
-    const category = parts[0] === "Lecture_Slides" ? "slides" : "assignments";
-    return {
-      id: slugifyId(category, stem),
-      title: stem,
-      course: "NNTI",
-      category,
-    };
-  }
-
-  const course = parts[0] === "Imported" && parts.length >= 3 ? parts[1] : parts[0];
+  const course = parts[0];
   const lowerRel = relPdf.toLowerCase();
   const isSlide =
     lowerRel.includes("lecture") ||
@@ -800,7 +769,7 @@ function parseRelPdfPath(relPdf) {
     lowerRel.includes("objectivism");
   const category = isSlide ? "slides" : "assignments";
   return {
-    id: slugifyId(`${course}_${category}`, stem),
+    id: slugifyId(`${course}_drive`, parts.slice(2, -1).concat(stem).join("_")),
     title: stem,
     course,
     category,
@@ -830,16 +799,6 @@ function blobToBase64(blob) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
-}
-
-function arrayBufferToBase64(buffer) {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
 }
 
 function base64ToArrayBuffer(b64) {

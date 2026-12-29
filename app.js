@@ -1,4 +1,4 @@
-import { StorageManager } from "./storage.js?v=5";
+import { StorageManager } from "./storage.js?v=9";
 
 const PDFJS_VERSION = "4.8.69";
 const PDFJS_MODULE_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.mjs`;
@@ -185,7 +185,6 @@ const el = {
   penOnlyToggle: document.getElementById("penOnlyToggle"),
   insertPageMenuBtn: document.getElementById("insertPageMenuBtn"),
   insertPageDropdown: document.getElementById("insertPageDropdown"),
-  importPdfInput: document.getElementById("importPdfInput"),
   // Sub-toolbar
   subToolbar: document.getElementById("subToolbar"),
   subColorsWrap: document.getElementById("subColorsWrap"),
@@ -256,7 +255,7 @@ let lastCatalogItems = [];
 async function boot() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
-      .register("./sw.js?v=8")
+      .register("./sw.js?v=9")
       .then((reg) => reg.update().catch(() => {}))
       .catch(() => {});
   }
@@ -2321,29 +2320,6 @@ function bindUIEvents() {
     renderDocumentWorkspace();
     commitEditAndSave(0);
     if (window.innerWidth <= 1024) setSidebarOpen(false);
-  });
-
-  // Import custom PDF
-  el.importPdfInput.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    await flushPendingSaveNow();
-    const targetCourse = state.selectedCourse === "ALL" ? "NNTI" : state.selectedCourse;
-    const bytes = await file.arrayBuffer();
-    const cleanName = file.name.replace(/\.pdf$/i, "");
-    const slug = `${targetCourse}_${cleanName}`.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
-    const docId = `imported_${slug}`;
-    const pdfPath = `${targetCourse}/Imported/${file.name}`;
-
-    await storage.saveImportedPdfBytes(docId, pdfPath, bytes);
-    await openCatalogItem({
-      id: docId,
-      title: cleanName,
-      course: targetCourse,
-      category: "assignments",
-      pdfPath,
-    });
-    e.target.value = "";
   });
 
   // Cloud Settings Modal
