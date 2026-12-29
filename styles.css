@@ -572,6 +572,7 @@ button, input, select {
 
 .ink-canvas {
   z-index: 2;
+  mix-blend-mode: multiply;
 }
 
 .active-canvas {

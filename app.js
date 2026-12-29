@@ -24,6 +24,9 @@ const RENDER_SCALE = 2; // Crisp 2x resolution for AMOLED tablets, phones & Anti
 // --- App State ---
 const state = {
   tool: "pen", // 'pen' | 'highlighter' | 'eraser' | 'pan'
+  lastDrawTool: "pen", // Restored when toggling eraser via S-Pen button click
+  lastPenColor: "#0f172a",
+  lastHighlighterColor: "#facc15",
   color: "#0f172a",
   size: 2.6,
   penOnly: true, // S Pen + Mouse draw; Touch finger scrolls & zooms
@@ -559,10 +562,117 @@ function shouldAcceptPointer(e) {
 }
 
 function isBarrelEraserPressed(e) {
-  // S-Pen side button or tail eraser reports buttons=32 or button=5 (or pen secondary button=2)
-  if (e.buttons === 32 || e.button === 5) return true;
-  if (e.pointerType === "pen" && (e.buttons === 2 || e.button === 2)) return true;
+  // IMPORTANT: e.buttons is a bitmask! When S-Pen tip (1) touches screen WHILE
+  // side button (2) or eraser bit (32) is held, e.buttons is 3 (1|2) or 33 (1|32).
+  if ((e.buttons & 32) !== 0 || e.button === 5) return true;
+  if (e.pointerType === "pen" && ((e.buttons & 2) !== 0 || e.button === 2)) return true;
   return false;
+}
+
+function setActiveTool(newTool) {
+  if (state.tool === "pen" || state.tool === "highlighter") {
+    state.lastDrawTool = state.tool;
+  }
+  if (state.tool === "pen") state.lastPenColor = state.color;
+  if (state.tool === "highlighter") state.lastHighlighterColor = state.color;
+
+  state.tool = newTool;
+  if (newTool === "highlighter" && state.color === "#0f172a") {
+    setActiveColor(state.lastHighlighterColor || "#facc15");
+  } else if (newTool === "pen" && state.color === "#facc15" && state.lastPenColor !== "#facc15") {
+    setActiveColor(state.lastPenColor || "#0f172a");
+  }
+
+  document
+    .querySelectorAll(".tool-btn")
+    .forEach((b) => b.classList.toggle("active", b.dataset.tool === newTool));
+  state.pageViews.forEach((pv) => updateCanvasTouchAction(pv.activeCanvas));
+}
+
+function setActiveColor(color) {
+  state.color = color;
+  document
+    .querySelectorAll(".color-swatch")
+    .forEach((s) => s.classList.toggle("active", s.dataset.color === color));
+}
+
+function configureActiveCanvasStyle(canvas, tool) {
+  // Zero-lag Highlighter trick: draw opaque incremental segments on activeCanvas
+  // and let hardware CSS compositor handle translucency & multiply blend at 120Hz!
+  if (tool === "highlighter") {
+    canvas.style.opacity = "0.36";
+    canvas.style.mixBlendMode = "multiply";
+  } else {
+    canvas.style.opacity = "1";
+    canvas.style.mixBlendMode = "normal";
+  }
+}
+
+function drawEraserCursor(ctx, canvas, x, y) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  ctx.beginPath();
+  ctx.arc(x, y, 12, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(239, 68, 68, 0.14)";
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawIncrementalSegment(ctx, stroke, fromIdx) {
+  const pts = stroke.points;
+  if (!pts || pts.length === 0) return;
+
+  ctx.save();
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.globalAlpha = 1.0;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.strokeStyle = stroke.color;
+  ctx.fillStyle = stroke.color;
+
+  const isHighlighter = stroke.tool === "highlighter";
+  const baseWidth = isHighlighter ? stroke.size * 5.2 : stroke.size;
+
+  if (pts.length === 1) {
+    const p0 = pts[0];
+    const r = isHighlighter
+      ? baseWidth / 2
+      : Math.max(0.8, (baseWidth * (0.65 + (p0[2] ?? 0.5) * 0.7)) / 2);
+    ctx.beginPath();
+    ctx.arc(p0[0], p0[1], r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  for (let i = Math.max(1, fromIdx); i < pts.length; i++) {
+    const p0 = pts[i - 1];
+    const p1 = pts[i];
+    const prevMidX = i === 1 ? p0[0] : (pts[i - 2][0] + p0[0]) / 2;
+    const prevMidY = i === 1 ? p0[1] : (pts[i - 2][1] + p0[1]) / 2;
+    const midX = (p0[0] + p1[0]) / 2;
+    const midY = (p0[1] + p1[1]) / 2;
+
+    if (isHighlighter) {
+      ctx.lineWidth = baseWidth;
+    } else {
+      const pressure = p1[2] ?? 0.5;
+      const widthFactor = 0.62 + Math.min(1.25, Math.max(0.15, pressure)) * 0.78;
+      ctx.lineWidth = baseWidth * widthFactor;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(prevMidX, prevMidY);
+    ctx.quadraticCurveTo(p0[0], p0[1], midX, midY);
+    ctx.stroke();
+  }
+
+  ctx.restore();
 }
 
 function attachDrawingEvents(pv) {
@@ -571,12 +681,16 @@ function attachDrawingEvents(pv) {
 
   let activePointerId = null;
   let currentStroke = null;
+  let drawnPointIndex = 0;
   let effectiveTool = null;
   let erasedAnyInDrag = false;
   let snapshotBeforeErase = null;
 
+  // Hover S-Pen side-button click detector (clicking S-Pen button above screen toggles Eraser <-> Pen!)
+  let hoverBarrelDownAt = 0;
+  let hoverBarrelUsedOnGlass = false;
+
   // Prevent browser scroll ONLY while an accepted drawing pointer (S Pen!) is actively down.
-  // When a finger touches in penOnly mode, activeDrawingCount === 0 so native 120Hz Android scroll & pinch-zoom work!
   const preventTouchScrollWhilePenDown = (ev) => {
     const hasStylusTouch =
       ev.touches &&
@@ -590,6 +704,13 @@ function attachDrawingEvents(pv) {
 
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
+  canvas.addEventListener("pointerleave", () => {
+    if (activePointerId === null) {
+      activeCtx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    hoverBarrelDownAt = 0;
+  });
+
   canvas.addEventListener("pointerdown", (e) => {
     if (!shouldAcceptPointer(e)) return;
     if (e.pointerType === "mouse" && e.button !== 0 && !isBarrelEraserPressed(e)) return;
@@ -598,6 +719,10 @@ function attachDrawingEvents(pv) {
     e.preventDefault();
     activePointerId = e.pointerId;
     state.activeDrawingCount++;
+    if (hoverBarrelDownAt > 0) {
+      hoverBarrelUsedOnGlass = true;
+    }
+
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
@@ -606,11 +731,14 @@ function attachDrawingEvents(pv) {
 
     updateActivePageUI(pv.index);
     effectiveTool = isBarrelEraserPressed(e) ? "eraser" : state.tool;
+    configureActiveCanvasStyle(canvas, effectiveTool);
+    activeCtx.clearRect(0, 0, canvas.width, canvas.height);
 
     const pt = getLogicalPoint(e, pv);
     if (effectiveTool === "eraser") {
       erasedAnyInDrag = false;
       snapshotBeforeErase = cloneStrokes(pv.page.strokes);
+      drawEraserCursor(activeCtx, canvas, pt[0], pt[1]);
       if (eraseStrokesAt(pv, pt[0], pt[1])) {
         erasedAnyInDrag = true;
       }
@@ -618,30 +746,81 @@ function attachDrawingEvents(pv) {
       pushUndoState(pv.page.id, cloneStrokes(pv.page.strokes));
       currentStroke = {
         tool: effectiveTool,
-        color: effectiveTool === "highlighter" && state.color === "#0f172a" ? "#facc15" : state.color,
+        color:
+          effectiveTool === "highlighter" && state.color === "#0f172a"
+            ? state.lastHighlighterColor || "#facc15"
+            : state.color,
         size: state.size,
         points: [pt],
       };
-      redrawActiveStroke(activeCtx, canvas, currentStroke);
+      drawnPointIndex = 0;
+      drawIncrementalSegment(activeCtx, currentStroke, 0);
     }
   });
 
   canvas.addEventListener("pointermove", (e) => {
+    // 1. S-Pen Hover Handling (pen hovering above glass before touching)
+    if (activePointerId === null && e.pointerType === "pen") {
+      const barrelPressed = isBarrelEraserPressed(e);
+      if (barrelPressed && hoverBarrelDownAt === 0) {
+        hoverBarrelDownAt = performance.now();
+        hoverBarrelUsedOnGlass = false;
+      } else if (!barrelPressed && hoverBarrelDownAt > 0) {
+        const dt = performance.now() - hoverBarrelDownAt;
+        hoverBarrelDownAt = 0;
+        // Quick click in hover (< 550ms) without touching glass -> toggle Eraser tool!
+        if (!hoverBarrelUsedOnGlass && dt < 550) {
+          const nextTool = state.tool === "eraser" ? state.lastDrawTool || "pen" : "eraser";
+          setActiveTool(nextTool);
+        }
+      }
+
+      if (barrelPressed || state.tool === "eraser") {
+        configureActiveCanvasStyle(canvas, "eraser");
+        const pt = getLogicalPoint(e, pv);
+        drawEraserCursor(activeCtx, canvas, pt[0], pt[1]);
+      } else {
+        activeCtx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      return;
+    }
+
     if (e.pointerId !== activePointerId) return;
     e.preventDefault();
+
+    // If user presses S-Pen side button mid-stroke, switch immediately to erasing!
+    if (effectiveTool !== "eraser" && isBarrelEraserPressed(e)) {
+      if (currentStroke) {
+        currentStroke = null;
+        // Revert the undo snapshot pushed at start of canceled draw stroke
+        const st = state.undoStacks.get(pv.page.id);
+        if (st && st.length > 0) st.pop();
+      }
+      effectiveTool = "eraser";
+      configureActiveCanvasStyle(canvas, "eraser");
+      activeCtx.clearRect(0, 0, canvas.width, canvas.height);
+      erasedAnyInDrag = false;
+      snapshotBeforeErase = cloneStrokes(pv.page.strokes);
+    }
 
     // Capture all 120Hz/240Hz S-Pen samples between frames
     const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
     const samples = events.length > 0 ? events : [e];
 
     if (effectiveTool === "eraser") {
+      let lastPt = null;
       for (const ev of samples) {
         const pt = getLogicalPoint(ev, pv);
+        lastPt = pt;
         if (eraseStrokesAt(pv, pt[0], pt[1])) {
           erasedAnyInDrag = true;
         }
       }
+      if (lastPt) {
+        drawEraserCursor(activeCtx, canvas, lastPt[0], lastPt[1]);
+      }
     } else if (currentStroke) {
+      const startIdx = currentStroke.points.length;
       for (const ev of samples) {
         const pt = getLogicalPoint(ev, pv);
         const last = currentStroke.points[currentStroke.points.length - 1];
@@ -651,7 +830,11 @@ function attachDrawingEvents(pv) {
           currentStroke.points.push(pt);
         }
       }
-      redrawActiveStroke(activeCtx, canvas, currentStroke);
+      if (currentStroke.points.length > startIdx) {
+        // O(1) incremental draw: zero full-canvas clear, zero lag even on long highlighter swipes!
+        drawIncrementalSegment(activeCtx, currentStroke, Math.max(1, drawnPointIndex));
+        drawnPointIndex = currentStroke.points.length;
+      }
     }
   });
 
@@ -659,6 +842,8 @@ function attachDrawingEvents(pv) {
     if (e.pointerId !== activePointerId) return;
     activePointerId = null;
     state.activeDrawingCount = Math.max(0, state.activeDrawingCount - 1);
+    activeCtx.clearRect(0, 0, canvas.width, canvas.height);
+    configureActiveCanvasStyle(canvas, "pen");
 
     if (effectiveTool === "eraser") {
       if (erasedAnyInDrag && snapshotBeforeErase) {
@@ -669,7 +854,6 @@ function attachDrawingEvents(pv) {
     } else if (currentStroke) {
       pv.page.strokes.push(currentStroke);
       currentStroke = null;
-      activeCtx.clearRect(0, 0, canvas.width, canvas.height);
       renderPageStrokes(pv);
       scheduleLiveSave(pv.index);
     }
@@ -679,11 +863,6 @@ function attachDrawingEvents(pv) {
 
   canvas.addEventListener("pointerup", finishStroke);
   canvas.addEventListener("pointercancel", finishStroke);
-}
-
-function redrawActiveStroke(ctx, canvas, stroke) {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  drawStrokeOnContext(ctx, stroke);
 }
 
 function getLogicalPoint(e, pv) {
@@ -894,19 +1073,18 @@ function bindUIEvents() {
   // Tools
   document.querySelectorAll(".tool-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.tool = btn.dataset.tool;
-      document.querySelectorAll(".tool-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      state.pageViews.forEach((pv) => updateCanvasTouchAction(pv.activeCanvas));
+      setActiveTool(btn.dataset.tool);
     });
   });
 
   // Colors
   document.querySelectorAll(".color-swatch").forEach((swatch) => {
     swatch.addEventListener("click", () => {
-      state.color = swatch.dataset.color;
-      document.querySelectorAll(".color-swatch").forEach((s) => s.classList.toggle("active", s === swatch));
+      setActiveColor(swatch.dataset.color);
+      if (state.tool === "pen") state.lastPenColor = swatch.dataset.color;
+      if (state.tool === "highlighter") state.lastHighlighterColor = swatch.dataset.color;
       if (state.tool === "eraser" || state.tool === "pan") {
-        document.querySelector('.tool-btn[data-tool="pen"]').click();
+        setActiveTool(state.lastDrawTool || "pen");
       }
     });
   });

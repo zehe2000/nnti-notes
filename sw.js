@@ -1,4 +1,4 @@
-const CACHE_NAME = "nnti-notes-v1";
+const CACHE_NAME = "nnti-notes-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
