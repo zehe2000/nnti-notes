@@ -255,7 +255,7 @@ let lastCatalogItems = [];
 async function boot() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
-      .register("./sw.js?v=5")
+      .register("./sw.js?v=6")
       .then((reg) => reg.update().catch(() => {}))
       .catch(() => {});
   }
@@ -1046,7 +1046,7 @@ function updateSizePreviewDot() {
   }
 }
 
-// --- Clean S-Pen Input (NO Hover-Toggle Misfire, NO Mid-Stroke Self-Delete!) ---
+// --- Drawing input ---
 function shouldAcceptPointer(e) {
   if (state.tool === "pan") return false;
   if (e.pointerType === "pen" || e.pointerType === "mouse") return true;
@@ -1054,22 +1054,13 @@ function shouldAcceptPointer(e) {
   return true;
 }
 
-// Strictly evaluated ONLY at pointerdown (or pure hover cursor preview via e.buttons bitmask).
-// Never switches an already-started pen stroke to eraser mid-word!
-function isBarrelEraserBitmask(e) {
-  if ((e.buttons & 32) !== 0) return true;
-  if (e.pointerType === "pen" && (e.buttons & 2) !== 0) return true;
-  return false;
+function isPenEraserHeld(e) {
+  return e.pointerType === "pen" && (e.buttons & (2 | 32)) !== 0;
 }
 
-function isBarrelEraserOnPointerDown(e, recentHoverSawNoButton) {
-  if ((e.buttons & 32) !== 0 || e.button === 5) return true;
-  if (e.pointerType === "pen") {
-    if ((e.buttons & 2) !== 0) return true;
-    // Only trust e.button === 2 if hover right before contact didn't explicitly show buttons === 0
-    if (e.button === 2 && !recentHoverSawNoButton) return true;
-  }
-  return false;
+function hasPenContact(e) {
+  // Some Android browsers report the primary button even when the pen is hovering.
+  return e.pressure > 0;
 }
 
 function configureActiveCanvasStyle(canvas, tool) {
@@ -1194,7 +1185,6 @@ function attachDrawingEvents(pv) {
   let erasedAnyInDrag = false;
   let snapshotBeforeErase = null;
   let lastEraserPt = null;
-  let lastHoverButtonsZeroAt = 0;
 
   let lassoPoly = null;
   let lassoMoving = false;
@@ -1221,30 +1211,9 @@ function attachDrawingEvents(pv) {
     }
   });
 
-  canvas.addEventListener("pointerdown", (e) => {
-    closeColorEditPopover();
-    if (!shouldAcceptPointer(e)) return;
-    const recentHoverNoBtn = performance.now() - lastHoverButtonsZeroAt < 120;
-    const barrelDown = isBarrelEraserOnPointerDown(e, recentHoverNoBtn);
-    if (e.pointerType === "mouse" && e.button !== 0 && !barrelDown) return;
-    if (activePointerId !== null) return;
-
-    e.preventDefault();
-    activePointerId = e.pointerId;
-    state.activeDrawingCount++;
-
-    try {
-      canvas.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore
-    }
-
-    updateActivePageUI(pv.index);
-    // Decided ONCE for this touch: NEVER changes mid-stroke, NEVER flips state.tool!
-    effectiveTool = barrelDown ? "eraser" : state.tool;
+  const startTool = (tool, pt) => {
+    effectiveTool = tool;
     configureActiveCanvasStyle(canvas, effectiveTool);
-
-    const pt = getLogicalPoint(e, pv);
 
     if (effectiveTool === "lasso") {
       const sel = state.lassoSelection;
@@ -1294,24 +1263,63 @@ function attachDrawingEvents(pv) {
       drawnPointIndex = 0;
       drawIncrementalSegment(activeCtx, currentStroke, 0);
     }
+  };
+
+  const startContact = (e, tool) => {
+    closeColorEditPopover();
+    e.preventDefault();
+    activePointerId = e.pointerId;
+    state.activeDrawingCount++;
+
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Capture can fail after the pointer has been released.
+    }
+
+    updateActivePageUI(pv.index);
+    startTool(tool, getLogicalPoint(e, pv));
+  };
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (activePointerId !== null || !shouldAcceptPointer(e)) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType === "pen" && !hasPenContact(e)) return;
+    startContact(e, isPenEraserHeld(e) ? "eraser" : state.tool);
   });
 
   canvas.addEventListener("pointermove", (e) => {
-    // Pure Hover preview (no tool toggling ever!)
-    if (activePointerId === null && e.pointerType === "pen") {
-      if (e.buttons === 0) {
-        lastHoverButtonsZeroAt = performance.now();
+    if (e.pointerType === "pen") {
+      const eraserHeld = isPenEraserHeld(e);
+      const contact = hasPenContact(e);
+      if (e.pointerId === activePointerId && !contact) {
+        finishContact(e);
       }
-      if (!state.lassoSelection || state.lassoSelection.pageIndex !== pv.index) {
-        if (isBarrelEraserBitmask(e) || state.tool === "eraser") {
-          configureActiveCanvasStyle(canvas, "eraser");
-          const pt = getLogicalPoint(e, pv);
-          drawEraserCursor(activeCtx, canvas, pt[0], pt[1]);
-        } else {
+      if (activePointerId === null) {
+        // If the barrel button is already held, touching down can arrive as pointermove.
+        if (contact && eraserHeld && shouldAcceptPointer(e)) {
+          startContact(e, "eraser");
+        } else if (!state.lassoSelection || state.lassoSelection.pageIndex !== pv.index) {
           activeCtx.clearRect(0, 0, canvas.width, canvas.height);
+          if (!contact && (eraserHeld || state.tool === "eraser") && shouldAcceptPointer(e)) {
+            configureActiveCanvasStyle(canvas, "eraser");
+            const pt = getLogicalPoint(e, pv);
+            drawEraserCursor(activeCtx, canvas, pt[0], pt[1]);
+          }
+        }
+        return;
+      }
+      if (e.pointerId === activePointerId) {
+        const tool = eraserHeld ? "eraser" : state.tool;
+        if (effectiveTool !== tool && tool !== "pan") {
+          // Close the old segment before using the new tool. Samples from before
+          // the transition must not erase the path the pen just drew.
+          e.preventDefault();
+          finishTool();
+          startTool(tool, getLogicalPoint(e, pv));
+          return;
         }
       }
-      return;
     }
 
     if (e.pointerId !== activePointerId) return;
@@ -1380,11 +1388,7 @@ function attachDrawingEvents(pv) {
     }
   });
 
-  const finishStroke = (e) => {
-    if (e.pointerId !== activePointerId) return;
-    activePointerId = null;
-    state.activeDrawingCount = Math.max(0, state.activeDrawingCount - 1);
-
+  const finishTool = () => {
     if (effectiveTool === "lasso") {
       if (lassoMoving) {
         lassoMoving = false;
@@ -1430,8 +1434,16 @@ function attachDrawingEvents(pv) {
     updateUndoRedoButtons();
   };
 
-  canvas.addEventListener("pointerup", finishStroke);
-  canvas.addEventListener("pointercancel", finishStroke);
+  const finishContact = (e) => {
+    if (e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    state.activeDrawingCount--;
+    finishTool();
+  };
+
+  canvas.addEventListener("pointerup", finishContact);
+  canvas.addEventListener("pointercancel", finishContact);
+  canvas.addEventListener("lostpointercapture", finishContact);
 }
 
 function getLogicalPoint(e, pv) {
