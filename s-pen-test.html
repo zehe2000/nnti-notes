@@ -11,6 +11,8 @@
     .steps { display: flex; flex-wrap: wrap; gap: .5rem; }
     button { font: inherit; padding: .5rem .75rem; }
     button[aria-pressed="true"] { outline: 2px solid currentColor; }
+    #instruction { min-height: 3.5em; }
+    #phase { min-height: 3em; font-weight: 600; }
     #pad {
       display: grid;
       place-items: center;
@@ -36,6 +38,8 @@
       <button type="button" aria-pressed="false">3. Taste beim Kontakt</button>
     </div>
     <p id="instruction" aria-live="polite"></p>
+    <button id="start" type="button" hidden>Test mit Countdown starten</button>
+    <p id="phase" role="status"></p>
     <div id="pad">Testfläche für den S-Pen</div>
     <p>Der Test läuft auf deinem Gerät und speichert keine Notizen.</p>
     <label for="result">Testergebnis</label>
@@ -52,11 +56,29 @@
     ];
     const buttons = [...document.querySelectorAll(".steps button")];
     const instruction = document.getElementById("instruction");
+    const start = document.getElementById("start");
+    const phaseDisplay = document.getElementById("phase");
     const result = document.getElementById("result");
     const status = document.getElementById("status");
     const pad = document.getElementById("pad");
     const traces = steps.map(() => []);
+    const timedPhases = {
+      1: [
+        "Stift knapp über die Fläche halten, Taste loslassen",
+        "Taste drücken, Spitze noch in der Luft halten",
+        "Taste weiter halten, Spitze aufsetzen und bewegen",
+        "Taste loslassen, Spitze aufliegen lassen und weiterbewegen",
+      ],
+      2: [
+        "Spitze aufsetzen und ohne Taste langsam bewegen",
+        "Taste drücken und halten, Spitze weiterbewegen",
+        "Taste loslassen, Spitze aufliegen lassen und weiterbewegen",
+        "Spitze abheben, Taste losgelassen lassen",
+      ],
+    };
     let activeStep = 0;
+    let timer;
+    let lastTouchMove;
 
     function renderResult() {
       result.value = traces.map((trace, index) => {
@@ -66,30 +88,85 @@
     }
 
     function selectStep(index) {
+      clearInterval(timer);
+      timer = undefined;
       activeStep = index;
       buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
       instruction.textContent = steps[index];
+      start.hidden = index === 0;
+      start.disabled = false;
+      phaseDisplay.textContent = "";
     }
 
-    function record(event) {
-      if (event.type === "contextmenu") event.preventDefault();
-      const { type, pointerType, button, buttons: mask, pressure } = event;
-      const fields = [type, pointerType || "mouse", `button=${button}`, `buttons=${mask}`];
-      if (typeof pressure === "number") fields.push(pressure > 0 ? "Druck>0" : "Druck=0");
-      const signal = fields.join(" ");
+    start.addEventListener("click", () => {
+      const phases = timedPhases[activeStep];
+      const phaseDuration = 5000;
+      const started = performance.now();
+      const trace = traces[activeStep];
+      let lastPhase = -1;
+      trace.length = 0;
+      start.disabled = true;
+      const tick = () => {
+        const elapsed = performance.now() - started;
+        const phase = Math.floor(elapsed / phaseDuration);
+        if (phase !== lastPhase) {
+          lastTouchMove = undefined;
+          trace.push({ signal: phases[phase] ? `— ${phases[phase]} —` : "— Test beendet —", count: 1 });
+          renderResult();
+          lastPhase = phase;
+        }
+        if (phase >= phases.length) {
+          clearInterval(timer);
+          timer = undefined;
+          start.disabled = false;
+          phaseDisplay.textContent = "Test beendet";
+          return;
+        }
+        const remaining = Math.ceil((phaseDuration - elapsed % phaseDuration) / 1000);
+        phaseDisplay.textContent = `${phases[phase]} (${remaining} s)`;
+      };
+      timer = setInterval(tick, 100);
+      tick();
+    });
+
+    function recordSignal(signal) {
       const trace = traces[activeStep];
       const last = trace[trace.length - 1];
       if (last?.signal === signal) {
         last.count++;
       } else {
         trace.push({ signal, count: 1 });
-        if (trace.length > 60) trace.splice(1, 1);
+        if (trace.length > 200) {
+          const firstEvent = trace.findIndex(entry => !entry.signal.startsWith("—"));
+          if (firstEvent >= 0) trace.splice(firstEvent, 1);
+        }
       }
       renderResult();
     }
 
+    function record(event) {
+      if (event.type === "contextmenu") event.preventDefault();
+      if (activeStep > 0 && timer === undefined) return;
+      const { type, pointerType, button, buttons: mask, pressure } = event;
+      const fields = [type, pointerType || "mouse", `button=${button}`, `buttons=${mask}`];
+      if (typeof pressure === "number") fields.push(pressure > 0 ? "Druck>0" : "Druck=0");
+      recordSignal(fields.join(" "));
+    }
+
     for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mouseup", "contextmenu"]) {
       pad.addEventListener(type, record);
+    }
+    for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+      pad.addEventListener(type, event => {
+        if (activeStep === 0 || timer === undefined) return;
+        const touch = event.changedTouches[0];
+        if (!touch) return;
+        const pressure = touch.force > 0 ? "Druck>0" : "Druck=0";
+        const signal = `${type} ${touch.touchType || "unbekannt"} ${pressure}`;
+        if (type === "touchmove" && signal === lastTouchMove) return;
+        lastTouchMove = type === "touchmove" ? signal : undefined;
+        recordSignal(signal);
+      }, { passive: true });
     }
     buttons.forEach((button, index) => button.addEventListener("click", () => selectStep(index)));
     document.getElementById("reset").addEventListener("click", () => {
